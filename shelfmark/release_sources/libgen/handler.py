@@ -18,6 +18,7 @@ from shelfmark.release_sources.libgen import scraper
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+    from pathlib import Path
     from threading import Event
 
     from shelfmark.core.models import DownloadTask
@@ -39,6 +40,8 @@ class LibgenHandler(DownloadHandler):
         cancel_flag: Event,
         progress_callback: Callable[[float], None],
         status_callback: Callable[[str, str | None], None],
+        *,
+        book_path: Path | None = None,
     ) -> str | None:
         """Resolve the md5 through each configured mirror and download the file.
 
@@ -56,11 +59,12 @@ class LibgenHandler(DownloadHandler):
             # direct_download; strip it back to the bare (lowercase) md5 the download page expects.
             md5 = task.task_id.split(":", 1)[-1].lower()
 
-            if config.get("FILE_ORGANIZATION", "rename") == "none":
-                book_name = f"{md5}.{normalize_format(task.format) or 'bin'}"
-            else:
-                book_name = build_filename(task.title, task.author, task.year, task.format)
-            book_path = resolve_staged_path(TMP_DIR, book_name)
+            if book_path is None:
+                if config.get("FILE_ORGANIZATION", "rename") == "none":
+                    book_name = f"{md5}.{normalize_format(task.format) or 'bin'}"
+                else:
+                    book_name = build_filename(task.title, task.author, task.year, task.format)
+                book_path = resolve_staged_path(TMP_DIR, book_name)
 
             for base in mirrors.get_libgen_mirrors():
                 if cancel_flag.is_set():

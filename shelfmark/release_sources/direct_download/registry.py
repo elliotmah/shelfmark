@@ -5,6 +5,7 @@ from typing import TYPE_CHECKING
 
 from shelfmark.core.config import config
 from shelfmark.release_sources.direct_download.annas_archive import AnnasArchiveProvider
+from shelfmark.release_sources.direct_download.libgen import LibgenProvider
 from shelfmark.release_sources.direct_download.oceanofpdf import OceanofPDFProvider
 
 if TYPE_CHECKING:
@@ -14,7 +15,7 @@ if TYPE_CHECKING:
     from shelfmark.release_sources.direct_download.common import DirectDownloadProvider
 
 
-PROVIDER_TYPES = (AnnasArchiveProvider, OceanofPDFProvider)
+PROVIDER_TYPES = (AnnasArchiveProvider, LibgenProvider, OceanofPDFProvider)
 _AA_MD5_PATTERN = re.compile(r"^[0-9a-f]{32}$", re.IGNORECASE)
 
 
@@ -39,9 +40,9 @@ def get_unavailable_reason(
         return "Direct Download is disabled. Enable the source in Settings."
     if not enabled_providers(providers):
         return (
-            "Direct Download is not configured. Add at least one Anna's Archive or OceanofPDF mirror URL in "
-            "Settings. Z-Library, LibGen and Welib mirrors only download results found through "
-            "Anna's Archive."
+            "Direct Download is not configured. Enable and configure at least one search "
+            "provider: Anna's Archive, LibGen Search, or OceanofPDF. Z-Library and "
+            "Welib remain download-only mirrors."
         )
     return None
 

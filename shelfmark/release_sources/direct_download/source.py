@@ -1,6 +1,7 @@
 """Direct Download search and release-source integration."""
 
 import contextlib
+import re
 from pathlib import Path
 from typing import TYPE_CHECKING, ClassVar
 
@@ -89,6 +90,32 @@ def _browse_record_to_release(record: BrowseRecord) -> Release:
     )
 
 
+def _deduplicate_releases(releases: list[Release]) -> list[Release]:
+    """Merge exact file hashes, keeping the first provider and alternative provenance."""
+    if len(releases) < 2:
+        return releases
+    result: list[Release] = []
+    seen: dict[str, Release] = {}
+    for release in releases:
+        key = release.source_id.removeprefix("libgen:").lower()
+        if not re.fullmatch(r"[0-9a-f]{32}", key):
+            result.append(release)
+            continue
+        first = seen.get(key)
+        if first is None:
+            seen[key] = release
+            result.append(release)
+            continue
+        alternatives = first.extra.setdefault("direct_download_alternatives", [])
+        alternative = {
+            "source_id": release.source_id,
+            "provider": release.extra.get("direct_download_provider"),
+        }
+        if alternative not in alternatives and release.source_id != first.source_id:
+            alternatives.append(alternative)
+    return result
+
+
 @register_source("direct_download")
 class DirectDownloadSource(ReleaseSource):
     """Direct download source - searches web sources for books.
@@ -113,9 +140,9 @@ class DirectDownloadSource(ReleaseSource):
 
     @property
     def total_results(self) -> int | None:
-        """Returns the total result count from the last search."""
-        provider = registry.provider_by_id("annas_archive", self._providers)
-        return getattr(provider, "total_results", None)
+        """A single provider's count is not the combined catalogue count."""
+        providers = registry.enabled_providers(self._providers)
+        return getattr(providers[0], "total_results", None) if len(providers) == 1 else None
 
     def get_column_config(self) -> ReleaseColumnConfig:
         """Column configuration for Direct Download source.
@@ -204,6 +231,7 @@ class DirectDownloadSource(ReleaseSource):
 
         releases: list[Release] = []
         failures: list[Exception] = []
+        answered = False
         providers = registry.enabled_providers(self._providers)
         for index, provider in enumerate(providers):
             try:
@@ -228,13 +256,14 @@ class DirectDownloadSource(ReleaseSource):
                 logger.warning("%s search failed: %s", provider.display_name, exc)
                 failures.append(exc)
                 continue
+            answered = True
             releases.extend(_browse_record_to_release(record) for record in records)
 
         # A provider failure is only quiet when another provider answered. Otherwise the
         # caller has to see it, or a failed search reads as a search with no hits.
-        if failures and not releases:
+        if failures and not answered:
             raise failures[0]
-        return releases
+        return _deduplicate_releases(releases)
 
     def is_available(self) -> bool:
         """Check if Direct Download has been explicitly enabled and configured."""
