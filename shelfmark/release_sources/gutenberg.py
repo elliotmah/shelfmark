@@ -339,8 +339,6 @@ class GutenbergHandler(DownloadHandler):
                     progress_callback(100.0)
                     success = True
                     return str(path)
-            fail("Too many Project Gutenberg redirects")
-            return None
         except (
             SourceUnavailableError,
             requests.exceptions.RequestException,
@@ -348,6 +346,9 @@ class GutenbergHandler(DownloadHandler):
             ValueError,
         ) as exc:
             fail(str(exc))
+            return None
+        else:
+            fail("Too many Project Gutenberg redirects")
             return None
         finally:
             if path is not None and not success:
