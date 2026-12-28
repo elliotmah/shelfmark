@@ -104,10 +104,14 @@ def _catalog_records(params: dict[str, str]) -> list[dict[str, Any]]:
             allow_redirects=False,
         ) as response:
             if response.status_code != 200:
-                raise SourceUnavailableError("Project Gutenberg catalog unavailable")
+                raise SourceUnavailableError(
+                    f"Project Gutenberg catalog unavailable (HTTP {response.status_code})"
+                )
             payload = response.json()
     except (requests.exceptions.RequestException, ValueError) as exc:
-        raise SourceUnavailableError("Project Gutenberg catalog unavailable") from exc
+        raise SourceUnavailableError(
+            f"Project Gutenberg catalog unavailable ({type(exc).__name__})"
+        ) from exc
     if not isinstance(payload, dict) or not isinstance(payload.get("results"), list):
         raise SourceUnavailableError("Project Gutenberg catalog returned invalid data")
     return [item for item in payload["results"] if isinstance(item, dict) and _eligible(item)]
@@ -253,7 +257,7 @@ def _valid_epub(path: Path) -> bool:
                 and archive.read(mimetype) == b"application/epub+zip"
                 and "META-INF/container.xml" in archive.namelist()
             )
-    except (BadZipFile, KeyError, OSError, RuntimeError):
+    except BadZipFile, KeyError, OSError, RuntimeError:
         return False
 
 

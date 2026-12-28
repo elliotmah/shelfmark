@@ -29,9 +29,7 @@ jobs:
         run: make python-lint
 
       - name: Check formatting
-        run: |
-          uv run ruff format --diff shelfmark/release_sources/gutenberg.py tests/core/test_gutenberg_source.py
-          make python-format
+        run: make python-format
 
       - name: Check dead code
         run: make python-dead-code
@@ -111,7 +109,10 @@ jobs:
           done
           curl -fsS http://127.0.0.1:18084/api/release-sources | tee /tmp/gutenberg-sources.json
           jq -e 'any(.[]; .name == "gutenberg" and .enabled == true)' /tmp/gutenberg-sources.json
-          curl -fsS --max-time 60 --get http://127.0.0.1:18084/api/releases \
+          for catalog in 'https://gutendex.com/books' 'https://gutendex.com/books/'; do
+            curl -sS -o /dev/null --max-time 15 -w "%{http_code} %{redirect_url}\n" "$catalog?ids=1342&copyright=false" || true
+          done
+          curl --fail-with-body -sS --max-time 60 --get http://127.0.0.1:18084/api/releases \
             --data-urlencode 'source=gutenberg' --data-urlencode 'query=Pride and Prejudice' \
             --data-urlencode 'languages=en' | tee /tmp/gutenberg-search.json
           jq -e '.releases[] | select(.source_id == "gutenberg:1342" and .format == "epub")' /tmp/gutenberg-search.json > /tmp/gutenberg-release.json
