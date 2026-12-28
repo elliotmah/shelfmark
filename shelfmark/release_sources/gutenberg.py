@@ -71,17 +71,12 @@ def _download_url_allowed(url: str, book_id: int) -> bool:
     """Accept only HTTPS Gutenberg EPUB paths for this particular catalog record."""
     try:
         parts = urlsplit(url)
-        if (
-            parts.scheme != "https"
-            or parts.netloc != _HOST
-            or parts.query
-            or parts.fragment
-        ):
+        if parts.scheme != "https" or parts.netloc != _HOST or parts.query or parts.fragment:
             return False
         return bool(
             re.fullmatch(
                 rf"/(?:ebooks/{book_id}\.epub(?:3)?(?:\.images|\.noimages)?"
-                rf"|cache/epub/{book_id}/pg{book_id}(?:-images|-noimages)?\.epub(?:3)?)",
+                rf"|cache/epub/{book_id}/pg{book_id}(?:-images|-noimages)?(?:-3)?\.epub(?:3)?)",
                 parts.path,
             )
         )
@@ -120,8 +115,11 @@ def _catalog_records(params: dict[str, str]) -> list[dict[str, Any]]:
 
 def _get_book(book_id: int) -> dict[str, Any] | None:
     return next(
-        (record for record in _catalog_records({"ids": str(book_id)})
-         if _book_id(record.get("id")) == book_id),
+        (
+            record
+            for record in _catalog_records({"ids": str(book_id)})
+            if _book_id(record.get("id")) == book_id
+        ),
         None,
     )
 
@@ -131,7 +129,8 @@ def _authors(record: dict[str, Any]) -> str:
     if not isinstance(people, list):
         return ""
     return "; ".join(
-        person["name"] for person in people
+        person["name"]
+        for person in people
         if isinstance(person, dict) and isinstance(person.get("name"), str)
     )
 
@@ -202,8 +201,11 @@ class GutenbergSource(ReleaseSource):
             query = plan.manual_query or plan.primary_query or book.title
             if filters:
                 query = " ".join(
-                    dict.fromkeys(part for part in [query, *(filters.title or []),
-                                                   *(filters.author or [])] if part)
+                    dict.fromkeys(
+                        part
+                        for part in [query, *(filters.title or []), *(filters.author or [])]
+                        if part
+                    )
                 )
             if not query.strip():
                 return []
@@ -213,7 +215,8 @@ class GutenbergSource(ReleaseSource):
             records = _catalog_records(params)
 
         return [
-            _release(record, plan.languages) for record in records
+            _release(record, plan.languages)
+            for record in records
             if not plan.languages or _language(record, plan.languages)
         ]
 
@@ -267,39 +270,51 @@ class GutenbergHandler(DownloadHandler):
     ) -> str | None:
         path: Path | None = None
         success = False
+
+        def fail(message: str) -> None:
+            if not cancel_flag.is_set():
+                status_callback("error", message)
+
         try:
             if cancel_flag.is_set():
                 return None
             if config.get("GUTENBERG_ENABLED", False) is not True:
-                raise ValueError("Project Gutenberg is disabled")
+                fail("Project Gutenberg is disabled")
+                return None
             book_id = _book_id(task.task_id)
             if book_id is None or task.format != "epub":
-                raise ValueError("Invalid Project Gutenberg EPUB identifier")
+                fail("Invalid Project Gutenberg EPUB identifier")
+                return None
             status_callback("resolving", "Checking the Project Gutenberg catalog")
             record = _get_book(book_id)
             if record is None:
-                raise ValueError("No eligible EPUB found in the catalog")
+                fail("No eligible EPUB found in the catalog")
+                return None
             url = record["formats"]["application/epub+zip"]
 
             for _ in range(5):
                 if cancel_flag.is_set():
                     return None
                 if not _download_url_allowed(url, book_id):
-                    raise ValueError("Unexpected Project Gutenberg download URL")
+                    fail("Unexpected Project Gutenberg download URL")
+                    return None
                 with network.get_session().get(
                     url, stream=True, timeout=(10, 60), allow_redirects=False
                 ) as response:
                     if response.status_code in _REDIRECTS:
                         location = response.headers.get("Location")
                         if not location:
-                            raise ValueError("Invalid Project Gutenberg redirect")
+                            fail("Invalid Project Gutenberg redirect")
+                            return None
                         url = urljoin(url, location)
                         continue
                     if response.status_code != 200:
-                        raise ValueError("Project Gutenberg download unavailable")
+                        fail("Project Gutenberg download unavailable")
+                        return None
                     total = int(response.headers.get("Content-Length") or 0)
                     if total < 0 or total > _MAX_BYTES:
-                        raise ValueError("Project Gutenberg EPUB exceeds download limit")
+                        fail("Project Gutenberg EPUB exceeds download limit")
+                        return None
                     status_callback("downloading", "")
                     with tempfile.NamedTemporaryFile(
                         dir=TMP_DIR, prefix=f"gutenberg-{book_id}-", suffix=".epub", delete=False
@@ -311,21 +326,28 @@ class GutenbergHandler(DownloadHandler):
                                 return None
                             written += len(chunk)
                             if written > _MAX_BYTES:
-                                raise ValueError("Project Gutenberg EPUB exceeds download limit")
+                                fail("Project Gutenberg EPUB exceeds download limit")
+                                return None
                             output.write(chunk)
                             if total:
                                 progress_callback(min(99.0, written * 100 / total))
                     if cancel_flag.is_set():
                         return None
                     if not _valid_epub(path):
-                        raise ValueError("Project Gutenberg returned an invalid EPUB")
+                        fail("Project Gutenberg returned an invalid EPUB")
+                        return None
                     progress_callback(100.0)
                     success = True
                     return str(path)
-            raise ValueError("Too many Project Gutenberg redirects")
-        except (SourceUnavailableError, requests.exceptions.RequestException, OSError, ValueError) as exc:
-            if not cancel_flag.is_set():
-                status_callback("error", str(exc))
+            fail("Too many Project Gutenberg redirects")
+            return None
+        except (
+            SourceUnavailableError,
+            requests.exceptions.RequestException,
+            OSError,
+            ValueError,
+        ) as exc:
+            fail(str(exc))
             return None
         finally:
             if path is not None and not success:

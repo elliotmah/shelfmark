@@ -1,8 +1,10 @@
 """Offline tests for the independent Project Gutenberg source."""
 
+from io import BytesIO
+from pathlib import Path
 from threading import Event
 from types import SimpleNamespace
-from unittest.mock import Mock
+from unittest.mock import MagicMock, Mock
 from zipfile import ZipFile
 
 import pytest
@@ -60,7 +62,9 @@ def test_search_and_record(monkeypatch):
     monkeypatch.setattr(gutenberg, "_catalog_records", catalog)
     book = SimpleNamespace(provider="manual", provider_id="manual", title="Pride and Prejudice")
     plan = SimpleNamespace(
-        source_filters=None, manual_query=None, primary_query="Pride and Prejudice Austen",
+        source_filters=None,
+        manual_query=None,
+        primary_query="Pride and Prejudice Austen",
         languages=["en"],
     )
     source = gutenberg.GutenbergSource()
@@ -117,3 +121,76 @@ def test_download_rejects_external_redirect(monkeypatch):
     assert gutenberg.GutenbergHandler().download(task, Event(), Mock(), status) is None
     assert session.get.call_count == 1
     status.assert_called_with("error", "Unexpected Project Gutenberg download URL")
+
+
+def _mock_response(status_code=200, headers=None, chunks=()):
+    response = MagicMock(status_code=status_code, headers=headers or {})
+    response.__enter__.return_value = response
+    response.iter_content.return_value = iter(chunks)
+    return response
+
+
+def test_catalog_filters_rights_and_unsafe_links(monkeypatch):
+    response = _mock_response()
+    response.json.return_value = {
+        "results": [
+            record(),
+            record(id=42, copyright=True),
+            record(id=43, formats={"application/epub+zip": "https://example.com/book.epub"}),
+        ]
+    }
+    session = Mock()
+    session.get.return_value = response
+    monkeypatch.setattr(gutenberg.network, "get_session", lambda: session)
+    assert gutenberg._catalog_records({"search": "Austen"}) == [record()]
+    session.get.assert_called_once_with(
+        gutenberg._CATALOG,
+        params={"search": "Austen", "copyright": "false"},
+        timeout=gutenberg._TIMEOUT,
+        allow_redirects=False,
+    )
+
+
+def test_download_streams_an_epub_after_official_redirect(monkeypatch, tmp_path):
+    buf = BytesIO()
+    with ZipFile(buf, "w") as archive:
+        archive.writestr("mimetype", "application/epub+zip")
+        archive.writestr("META-INF/container.xml", "<container/>")
+    epub = buf.getvalue()
+    redirect = "/cache/epub/1342/pg1342-images-3.epub"
+    session = Mock()
+    session.get.side_effect = [
+        _mock_response(302, {"Location": redirect}),
+        _mock_response(200, {"Content-Length": str(len(epub))}, [epub[:30], epub[30:]]),
+    ]
+    monkeypatch.setattr(gutenberg.network, "get_session", lambda: session)
+    monkeypatch.setattr(gutenberg, "_get_book", lambda _id: record())
+    monkeypatch.setattr(gutenberg, "TMP_DIR", tmp_path)
+    task = SimpleNamespace(task_id="gutenberg:1342", format="epub")
+    progress, status = Mock(), Mock()
+    result = gutenberg.GutenbergHandler().download(task, Event(), progress, status)
+    assert result is not None
+    assert Path(result).read_bytes() == epub
+    assert session.get.call_count == 2
+    assert session.get.call_args.args[0] == f"https://www.gutenberg.org{redirect}"
+    progress.assert_called_with(100.0)
+
+
+def test_download_cancellation_removes_partial_file(monkeypatch, tmp_path):
+    flag = Event()
+
+    def chunks():
+        yield b"partial data"
+        flag.set()
+        yield b"cancelled"
+
+    session = Mock()
+    session.get.return_value = _mock_response(200, chunks=chunks())
+    monkeypatch.setattr(gutenberg.network, "get_session", lambda: session)
+    monkeypatch.setattr(gutenberg, "_get_book", lambda _id: record())
+    monkeypatch.setattr(gutenberg, "TMP_DIR", tmp_path)
+    task = SimpleNamespace(task_id="gutenberg:1342", format="epub")
+    status = Mock()
+    assert gutenberg.GutenbergHandler().download(task, flag, Mock(), status) is None
+    assert not list(tmp_path.iterdir())
+    status.assert_called_with("cancelled", "Cancelled")
