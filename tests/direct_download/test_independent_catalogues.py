@@ -73,9 +73,7 @@ def test_libgen_only_search_returns_qualified_record(independent_source):
     assert releases[0].extra["direct_download_provider"] == "libgen"
 
 
-def test_libgen_records_dispatch_without_anna(
-    monkeypatch, independent_source, tmp_path
-):
+def test_libgen_records_dispatch_without_anna(monkeypatch, independent_source, tmp_path):
     download = Mock(return_value=str(tmp_path / "book.epub"))
     monkeypatch.setattr(LibgenHandler, "download", download)
     record = BrowseRecord(
@@ -116,9 +114,10 @@ def test_strict_catalogue_failure_distinguishes_empty_table(monkeypatch):
     with pytest.raises(SourceUnavailableError, match="catalogue unavailable"):
         scraper.search_libgen("Example", ["https://catalog.example"], max_results=5, strict=True)
     monkeypatch.setattr(scraper, "fetch_page", lambda *_args: '<table id="tablelibgen"></table>')
-    assert scraper.search_libgen(
-        "Example", ["https://catalog.example"], max_results=5, strict=True
-    ) == []
+    assert (
+        scraper.search_libgen("Example", ["https://catalog.example"], max_results=5, strict=True)
+        == []
+    )
 
 
 def test_merge_exact_hash_preserves_preferred_result_and_provenance():

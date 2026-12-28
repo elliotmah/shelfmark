@@ -30,7 +30,6 @@ logger = setup_logger(__name__)
 _MIN_VALID_FILE_SIZE = 10 * 1024
 
 
-@register_handler("libgen")
 class LibgenHandler(DownloadHandler):
     """Download handler for Libgen search releases."""
 
@@ -116,3 +115,7 @@ class LibgenHandler(DownloadHandler):
     def cancel(self, task_id: str) -> bool:
         """Cancellation is handled by the orchestrator via the cancel_flag."""
         return False
+
+
+# Register after class definition so the concrete adapter methods retain their types.
+register_handler("libgen")(LibgenHandler)

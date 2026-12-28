@@ -27,7 +27,9 @@ _MD5 = re.compile(r"[0-9a-f]{32}", re.IGNORECASE)
 
 
 def _qualify(record: BrowseRecord) -> BrowseRecord:
-    return replace(record, id=f"libgen:{record.id.lower()}", source="direct_download", content="ebook")
+    return replace(
+        record, id=f"libgen:{record.id.lower()}", source="direct_download", content="ebook"
+    )
 
 
 class LibgenProvider:
@@ -72,7 +74,9 @@ class LibgenProvider:
             and book_matches_requested_languages(record.language, languages)
         ]
 
-    def get_record(self, record_id: str, *, fetch_download_count: bool = True) -> BrowseRecord | None:
+    def get_record(
+        self, record_id: str, *, fetch_download_count: bool = True
+    ) -> BrowseRecord | None:
         if not self.is_enabled() or not _MD5.fullmatch(record_id):
             return None
         record = self._source.get_record(record_id, fetch_download_count=fetch_download_count)

@@ -72,7 +72,6 @@ def _build_query_candidates(plan: ReleaseSearchPlan, book: BookMetadata) -> list
     return deduped
 
 
-@register_source("libgen")
 class LibgenSource(ReleaseSource):
     """Release source that searches the libgen catalogue for downloadable files."""
 
@@ -225,3 +224,7 @@ class LibgenSource(ReleaseSource):
             grid_template="minmax(0,2fr) 60px 80px 80px",
             supported_filters=["format", "language"],
         )
+
+
+# Register after class definition so the concrete adapter methods retain their types.
+register_source("libgen")(LibgenSource)
