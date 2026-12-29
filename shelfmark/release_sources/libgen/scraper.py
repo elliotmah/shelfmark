@@ -13,6 +13,7 @@ from urllib.parse import quote, urlsplit
 import requests
 from bs4 import BeautifulSoup, Tag
 
+from shelfmark.core.config import config
 from shelfmark.core.languages import normalize_language
 from shelfmark.core.logger import setup_logger
 from shelfmark.download import http as downloader
@@ -84,6 +85,9 @@ def fetch_page(url: str, timeout: tuple[int, int] = (5, 15)) -> str | None:
     # harmless for the search page, so send one for every fetch.
     parts = urlsplit(url)
     headers = {**downloader.DOWNLOAD_HEADERS, "Referer": f"{parts.scheme}://{parts.netloc}/"}
+    user_agent = config.get("LIBGEN_USER_AGENT", "")
+    if isinstance(user_agent, str) and user_agent.strip():
+        headers["User-Agent"] = user_agent.strip()
     try:
         response = network.get_public_session().get(
             url,
