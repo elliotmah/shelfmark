@@ -2,7 +2,7 @@
 
 from unittest.mock import patch
 
-from requests import Response
+from requests import Response, Session, Request
 
 from shelfmark.download.network import get_public_session as _shared_session
 from shelfmark.release_sources.libgen import scraper
@@ -240,3 +240,14 @@ def test_catalogue_diagnostics_report_count_of_parsed_records():
         "parsed_records=%s" in call.args[0] and call.args[-1] == 4
         for call in debug.call_args_list
     )
+
+
+def test_download_headers_preserve_session_encoding_negotiation():
+    # The installed HTTP stack negotiates the encodings it can decode.
+    # A shared header override must not advertise unsupported formats.
+    with Session() as session:
+        session.headers["Accept-Encoding"] = "gzip, deflate"
+        request = session.prepare_request(
+            Request("GET", "https://example.invalid/", headers=scraper.downloader.DOWNLOAD_HEADERS)
+        )
+    assert request.headers["Accept-Encoding"] == "gzip, deflate"
