@@ -119,6 +119,15 @@ def fetch_page(url: str, timeout: tuple[int, int] = (5, 15)) -> str | None:
             "Libgen catalogue response host=%s status=%s",
             parts.hostname, response.status_code,
         )
+        # Record response shape, not the URL, headers, cookies, or payload.
+        # Strip media type parameters before logging and escape control characters.
+        media_type = response.headers.get("Content-Type", "").split(";", 1)[0].strip()[:80]
+        final_host = urlsplit(response.url).hostname if isinstance(response.url, str) else None
+        logger.debug(
+            "Libgen catalogue response shape bytes=%s media_type=%r redirects=%s redirect_statuses=%s same_host=%s",
+            len(response.content), media_type, len(response.history),
+            tuple(h.status_code for h in response.history), final_host == parts.hostname,
+        )
     if response.status_code != HTTPStatus.OK:
         if not catalogue_request:
             logger.debug("Libgen fetch %s returned %s", url, response.status_code)
@@ -214,6 +223,7 @@ def _parse_results(html: str, base_url: str) -> list[BrowseRecord] | None:
     table = soup.find("table", id=_RESULTS_TABLE_ID)
     if not isinstance(table, Tag):
         logger.debug("Libgen catalogue parse title=%r table_found=False", page_title)
+        logger.debug("Libgen catalogue parse shape tables=%s", len(soup.find_all("table")))
         return None
 
     records: list[BrowseRecord] = []

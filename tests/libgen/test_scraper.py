@@ -2,6 +2,8 @@
 
 from unittest.mock import patch
 
+from requests import Response
+
 from shelfmark.download.network import get_public_session as _shared_session
 from shelfmark.release_sources.libgen import scraper
 from tests.libgen import sample_html as html
@@ -151,8 +153,15 @@ def test_catalogue_diagnostics_log_status_without_sensitive_request_details():
         patch.object(_shared_session(), "get") as get,
         patch.object(scraper.logger, "debug") as debug,
     ):
-        get.return_value.status_code = 200
-        get.return_value.text = "<html>private response body</html>"
+        response = Response()
+        response.status_code = 200
+        response._content = b"<html>private response body</html>"
+        response.headers["Content-Type"] = "text/html; charset=UTF-8"
+        response.url = "https://example.invalid/index.php?req=private-query&key=private-key"
+        redirect = Response()
+        redirect.status_code = 302
+        response.history = [redirect]
+        get.return_value = response
         assert scraper.fetch_page(
             "https://example.invalid/index.php?req=private-query&key=private-key"
         ) == "<html>private response body</html>"
@@ -163,6 +172,10 @@ def test_catalogue_diagnostics_log_status_without_sensitive_request_details():
     )
     debug.assert_any_call(
         "Libgen catalogue response host=%s status=%s", "example.invalid", 200,
+    )
+    debug.assert_any_call(
+        "Libgen catalogue response shape bytes=%s media_type=%r redirects=%s redirect_statuses=%s same_host=%s",
+        len(b"<html>private response body</html>"), "text/html", 1, (302,), True,
     )
     logged = str(debug.call_args_list)
     for private_detail in (
@@ -177,7 +190,11 @@ def test_catalogue_diagnostics_report_non_success_status_and_default_agent():
         patch.object(_shared_session(), "get") as get,
         patch.object(scraper.logger, "debug") as debug,
     ):
-        get.return_value.status_code = 503
+        response = Response()
+        response.status_code = 503
+        response._content = b""
+        response.url = "https://different.example/index.php"
+        get.return_value = response
         assert scraper.fetch_page("https://example.invalid/index.php?req=test") is None
 
     debug.assert_any_call(
@@ -186,6 +203,10 @@ def test_catalogue_diagnostics_report_non_success_status_and_default_agent():
     )
     debug.assert_any_call(
         "Libgen catalogue response host=%s status=%s", "example.invalid", 503,
+    )
+    debug.assert_any_call(
+        "Libgen catalogue response shape bytes=%s media_type=%r redirects=%s redirect_statuses=%s same_host=%s",
+        0, "", 0, (), False,
     )
 
 
@@ -203,6 +224,7 @@ def test_catalogue_diagnostics_distinguish_wrong_html_and_empty_table():
     debug.assert_any_call(
         "Libgen catalogue parse title=%r table_found=False", "Welcome to nginx!",
     )
+    debug.assert_any_call("Libgen catalogue parse shape tables=%s", 0)
     debug.assert_any_call(
         "Libgen catalogue parse title=%r table_found=True rows=%s parsed_records=%s",
         "Catalogue", 0, 0,
