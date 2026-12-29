@@ -143,3 +143,78 @@ def test_search_libgen_falls_through_dead_mirror():
 def test_search_libgen_all_mirrors_dead_returns_empty():
     with patch.object(scraper, "fetch_page", return_value=None):
         assert scraper.search_libgen("q", ["https://a", "https://b"], max_results=25) == []
+
+
+def test_catalogue_diagnostics_log_status_without_sensitive_request_details():
+    with (
+        patch.object(scraper.config, "get", return_value="ExampleClient/diagnostic-secret"),
+        patch.object(_shared_session(), "get") as get,
+        patch.object(scraper.logger, "debug") as debug,
+    ):
+        get.return_value.status_code = 200
+        get.return_value.text = "<html>private response body</html>"
+        assert scraper.fetch_page(
+            "https://example.invalid/index.php?req=private-query&key=private-key"
+        ) == "<html>private response body</html>"
+
+    debug.assert_any_call(
+        "Libgen catalogue request host=%s path=%s custom_user_agent=%s",
+        "example.invalid", "/index.php", True,
+    )
+    debug.assert_any_call(
+        "Libgen catalogue response host=%s status=%s", "example.invalid", 200,
+    )
+    logged = str(debug.call_args_list)
+    for private_detail in (
+        "diagnostic-secret", "private-query", "private-key", "private response body"
+    ):
+        assert private_detail not in logged
+
+
+def test_catalogue_diagnostics_report_non_success_status_and_default_agent():
+    with (
+        patch.object(scraper.config, "get", return_value=""),
+        patch.object(_shared_session(), "get") as get,
+        patch.object(scraper.logger, "debug") as debug,
+    ):
+        get.return_value.status_code = 503
+        assert scraper.fetch_page("https://example.invalid/index.php?req=test") is None
+
+    debug.assert_any_call(
+        "Libgen catalogue request host=%s path=%s custom_user_agent=%s",
+        "example.invalid", "/index.php", False,
+    )
+    debug.assert_any_call(
+        "Libgen catalogue response host=%s status=%s", "example.invalid", 503,
+    )
+
+
+def test_catalogue_diagnostics_distinguish_wrong_html_and_empty_table():
+    with patch.object(scraper.logger, "debug") as debug:
+        assert scraper._parse_results(
+            "<html><title>Welcome to nginx!</title></html>",
+            "https://example.invalid",
+        ) is None
+        assert scraper._parse_results(
+            "<html><title>Catalogue</title><table id='tablelibgen'><tr></tr></table></html>",
+            "https://example.invalid",
+        ) == []
+
+    debug.assert_any_call(
+        "Libgen catalogue parse title=%r table_found=False", "Welcome to nginx!",
+    )
+    debug.assert_any_call(
+        "Libgen catalogue parse title=%r table_found=True rows=%s parsed_records=%s",
+        "Catalogue", 0, 0,
+    )
+
+
+def test_catalogue_diagnostics_report_count_of_parsed_records():
+    with patch.object(scraper.logger, "debug") as debug:
+        records = scraper._parse_results(html.SEARCH_HTML, "https://example.invalid")
+    assert records is not None
+    assert len(records) == 4
+    assert any(
+        "parsed_records=%s" in call.args[0] and call.args[-1] == 4
+        for call in debug.call_args_list
+    )
