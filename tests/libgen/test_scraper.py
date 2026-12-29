@@ -119,7 +119,10 @@ def test_fetch_page_retains_default_user_agent_when_unset():
         get.return_value.status_code = 200
         get.return_value.text = "<html>ok</html>"
         assert scraper.fetch_page("https://example.com/") == "<html>ok</html>"
-        assert get.call_args.kwargs["headers"]["User-Agent"] == scraper.downloader.DOWNLOAD_HEADERS["User-Agent"]
+        assert (
+            get.call_args.kwargs["headers"]["User-Agent"]
+            == scraper.downloader.DOWNLOAD_HEADERS["User-Agent"]
+        )
 
 
 def test_search_libgen_falls_through_dead_mirror():
