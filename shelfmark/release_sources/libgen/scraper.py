@@ -17,7 +17,7 @@ from shelfmark.core.languages import normalize_language
 from shelfmark.core.logger import setup_logger
 from shelfmark.download import http as downloader
 from shelfmark.download import network
-from shelfmark.release_sources import BrowseRecord
+from shelfmark.release_sources import BrowseRecord, SourceUnavailableError
 
 logger = setup_logger(__name__)
 
@@ -106,6 +106,7 @@ def search_libgen(
     *,
     max_results: int,
     timeout: tuple[int, int] = (5, 15),
+    strict: bool = False,
 ) -> list[BrowseRecord]:
     """Search each mirror's catalogue until one answers with a results table.
 
@@ -122,6 +123,8 @@ def search_libgen(
         records = _parse_results(html, base)
         if records is not None:
             return records
+    if strict:
+        raise SourceUnavailableError("LibGen catalogue unavailable")
     return []
 
 

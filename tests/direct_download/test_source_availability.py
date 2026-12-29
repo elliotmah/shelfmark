@@ -29,7 +29,7 @@ def test_direct_download_source_is_unavailable_when_disabled(monkeypatch):
         source.search(SimpleNamespace(), SimpleNamespace())
 
 
-def test_direct_download_source_is_unavailable_without_aa_mirrors(monkeypatch):
+def test_direct_download_source_is_unavailable_without_search_providers(monkeypatch):
 
     monkeypatch.setattr(config, "get", _fake_config_get({"DIRECT_DOWNLOAD_ENABLED": True}))
     monkeypatch.setattr("shelfmark.core.mirrors.has_aa_mirror_configuration", lambda: False)
@@ -42,7 +42,7 @@ def test_direct_download_source_is_unavailable_without_aa_mirrors(monkeypatch):
         source.get_record("md5-abc")
 
 
-def test_direct_download_explains_aa_requirement_when_only_zlib_is_configured(monkeypatch):
+def test_direct_download_explains_search_requirement_when_only_zlib_is_configured(monkeypatch):
     monkeypatch.setattr(config, "get", _fake_config_get({"DIRECT_DOWNLOAD_ENABLED": True}))
     monkeypatch.setattr(
         mirrors,
@@ -57,9 +57,25 @@ def test_direct_download_explains_aa_requirement_when_only_zlib_is_configured(mo
 
     with pytest.raises(
         SearchUnavailableError,
-        match="Anna's Archive or OceanofPDF mirror URL.*only download results found through",
+        match="LibGen Search.*Z-Library and Welib remain download-only mirrors",
     ):
         source.search(SimpleNamespace(), SimpleNamespace())
+
+
+def test_direct_download_available_with_only_enabled_libgen_catalogue(monkeypatch):
+    monkeypatch.setattr(
+        config,
+        "get",
+        _fake_config_get({"DIRECT_DOWNLOAD_ENABLED": True, "LIBGEN_SEARCH_ENABLED": True}),
+    )
+    monkeypatch.setattr(
+        mirrors,
+        "_get_config",
+        lambda: {"AA_BASE_URL": "auto", "LIBGEN_MIRROR_URLS": ["https://catalog.example"]},
+    )
+    assert mirrors.has_libgen_mirror_configuration() is True
+    assert mirrors.has_aa_mirror_configuration() is False
+    assert DirectDownloadSource().is_available() is True
 
 
 def test_direct_download_source_is_available_when_enabled_and_configured(monkeypatch):

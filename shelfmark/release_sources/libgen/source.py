@@ -21,6 +21,7 @@ from shelfmark.release_sources import (
     ReleaseColumnConfig,
     ReleaseProtocol,
     ReleaseSource,
+    SourceUnavailableError,
     register_source,
 )
 from shelfmark.release_sources.libgen import scraper
@@ -71,7 +72,6 @@ def _build_query_candidates(plan: ReleaseSearchPlan, book: BookMetadata) -> list
     return deduped
 
 
-@register_source("libgen")
 class LibgenSource(ReleaseSource):
     """Release source that searches the libgen catalogue for downloadable files."""
 
@@ -99,6 +99,20 @@ class LibgenSource(ReleaseSource):
         content_type: str = "ebook",
     ) -> list[Release]:
         """Search libgen for releases of a book."""
+        return [
+            self._record_to_release(record)
+            for record in self.search_records(book, plan, content_type=content_type)
+        ]
+
+    def search_records(
+        self,
+        book: BookMetadata,
+        plan: ReleaseSearchPlan,
+        *,
+        content_type: str = "ebook",
+        strict: bool = False,
+    ) -> list[BrowseRecord]:
+        """Share native catalogue search with the composite Direct Download provider."""
         if content_type != "ebook":
             return []
         if not self.is_available():
@@ -114,11 +128,25 @@ class LibgenSource(ReleaseSource):
 
         # One search_libgen call per candidate; it already retries every mirror internally.
         # Worst case (all mirrors dead) stays within the shared search deadline.
+        failures: list[SourceUnavailableError] = []
+        answered = False
         for query in queries:
             logger.info("Searching Libgen for: %s", query)
-            records = scraper.search_libgen(query, mirror_list, max_results=max_results)
+            try:
+                if strict:
+                    records = scraper.search_libgen(
+                        query, mirror_list, max_results=max_results, strict=True
+                    )
+                else:
+                    records = scraper.search_libgen(query, mirror_list, max_results=max_results)
+            except SourceUnavailableError as exc:
+                failures.append(exc)
+                continue
+            answered = True
             if records:
-                return [self._record_to_release(record) for record in records]
+                return records
+        if failures and not answered:
+            raise failures[0]
         return []
 
     def _record_to_release(self, record: BrowseRecord) -> Release:
@@ -196,3 +224,7 @@ class LibgenSource(ReleaseSource):
             grid_template="minmax(0,2fr) 60px 80px 80px",
             supported_filters=["format", "language"],
         )
+
+
+# Register after class definition so the concrete adapter methods retain their types.
+register_source("libgen")(LibgenSource)
