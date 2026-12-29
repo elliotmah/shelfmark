@@ -86,8 +86,18 @@ def fetch_page(url: str, timeout: tuple[int, int] = (5, 15)) -> str | None:
     parts = urlsplit(url)
     headers = {**downloader.DOWNLOAD_HEADERS, "Referer": f"{parts.scheme}://{parts.netloc}/"}
     user_agent = config.get("LIBGEN_USER_AGENT", "")
-    if isinstance(user_agent, str) and user_agent.strip():
+    custom_user_agent = isinstance(user_agent, str) and bool(user_agent.strip())
+    if custom_user_agent:
         headers["User-Agent"] = user_agent.strip()
+
+    catalogue_request = parts.path.endswith("/index.php")
+    if catalogue_request:
+        # Log the endpoint and whether an override was selected, never the full
+        # URL, query string, headers, credentials, or response body.
+        logger.debug(
+            "Libgen catalogue request host=%s path=%s custom_user_agent=%s",
+            parts.hostname, parts.path, custom_user_agent,
+        )
     try:
         response = network.get_public_session().get(
             url,
@@ -96,10 +106,22 @@ def fetch_page(url: str, timeout: tuple[int, int] = (5, 15)) -> str | None:
             allow_redirects=True,
         )
     except requests.exceptions.RequestException as exc:
-        logger.debug("Libgen fetch failed for %s: %s", url, exc)
+        if catalogue_request:
+            logger.debug(
+                "Libgen catalogue request failed host=%s error_type=%s",
+                parts.hostname, type(exc).__name__,
+            )
+        else:
+            logger.debug("Libgen fetch failed for %s: %s", url, exc)
         return None
+    if catalogue_request:
+        logger.debug(
+            "Libgen catalogue response host=%s status=%s",
+            parts.hostname, response.status_code,
+        )
     if response.status_code != HTTPStatus.OK:
-        logger.debug("Libgen fetch %s returned %s", url, response.status_code)
+        if not catalogue_request:
+            logger.debug("Libgen fetch %s returned %s", url, response.status_code)
         return None
     return response.text
 
@@ -186,12 +208,17 @@ def _parse_results(html: str, base_url: str) -> list[BrowseRecord] | None:
     fails safe (author/language read as None) rather than mis-columning.
     """
     soup = BeautifulSoup(html, "html.parser")
+    # A successful HTTP response is not necessarily a catalogue page.
+    # Keep the title bounded and log it using repr to escape control characters.
+    page_title = _cell_text(soup.title)[:120] if isinstance(soup.title, Tag) else ""
     table = soup.find("table", id=_RESULTS_TABLE_ID)
     if not isinstance(table, Tag):
+        logger.debug("Libgen catalogue parse title=%r table_found=False", page_title)
         return None
 
     records: list[BrowseRecord] = []
-    for row in table.find_all("tr")[1:]:  # skip the header row
+    rows = table.find_all("tr")[1:]  # skip the header row
+    for row in rows:
         cells = row.find_all("td")
         if len(cells) < 5:
             continue
@@ -224,6 +251,10 @@ def _parse_results(html: str, base_url: str) -> list[BrowseRecord] | None:
                 source_url=f"{base_url.rstrip('/')}/ads.php?md5={md5}",
             )
         )
+    logger.debug(
+        "Libgen catalogue parse title=%r table_found=True rows=%s parsed_records=%s",
+        page_title, len(rows), len(records),
+    )
     return records
 
 
