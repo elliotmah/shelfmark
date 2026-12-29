@@ -26,7 +26,10 @@ def libgen_config_settings() -> list[SettingsField]:
         TextField(
             key="LIBGEN_USER_AGENT",
             label="Custom User-Agent",
-            description="Optional HTTP User-Agent for catalogue requests. Leave blank to retain the default.",
+            description=(
+                "Optional HTTP User-Agent for catalogue requests. "
+                "Leave blank to retain the default."
+            ),
             default="",
             max_length=512,
             show_when={"field": "LIBGEN_SEARCH_ENABLED", "value": True},
