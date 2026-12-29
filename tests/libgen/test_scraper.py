@@ -97,6 +97,31 @@ def test_fetch_page_sends_same_origin_referer():
     assert captured["headers"]["Referer"] == "https://libgen.li/"
 
 
+def test_fetch_page_uses_optional_provider_user_agent_without_mutating_defaults():
+    original_headers = scraper.downloader.DOWNLOAD_HEADERS.copy()
+    with (
+        patch.object(scraper.config, "get", return_value="ExampleClient/1.0"),
+        patch.object(_shared_session(), "get") as get,
+    ):
+        get.return_value.status_code = 200
+        get.return_value.text = "<html>ok</html>"
+        assert scraper.fetch_page("https://example.com/") == "<html>ok</html>"
+        assert get.call_args.kwargs["headers"]["User-Agent"] == "ExampleClient/1.0"
+
+    assert scraper.downloader.DOWNLOAD_HEADERS == original_headers
+
+
+def test_fetch_page_retains_default_user_agent_when_unset():
+    with (
+        patch.object(scraper.config, "get", return_value=""),
+        patch.object(_shared_session(), "get") as get,
+    ):
+        get.return_value.status_code = 200
+        get.return_value.text = "<html>ok</html>"
+        assert scraper.fetch_page("https://example.com/") == "<html>ok</html>"
+        assert get.call_args.kwargs["headers"]["User-Agent"] == scraper.downloader.DOWNLOAD_HEADERS["User-Agent"]
+
+
 def test_search_libgen_falls_through_dead_mirror():
     calls = []
 
