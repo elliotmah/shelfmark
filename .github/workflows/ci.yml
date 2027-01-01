@@ -90,9 +90,39 @@ jobs:
           target: shelfmark-lite
           platforms: linux/amd64
           push: false
+          load: true
+          tags: shelfmark-gutenberg-test:local
           build-args: |
             BUILD_VERSION=pr-${{ github.sha }}
             RELEASE_VERSION=pr-${{ github.event.pull_request.number }}
+
+      - name: Smoke-test Gutenberg in a disposable container
+        timeout-minutes: 5
+        run: |
+          set -euo pipefail
+          docker run -d --name shelfmark-gutenberg-smoke -p 127.0.0.1:18084:8084 \
+            -e ONBOARDING=false -e GUTENBERG_ENABLED=true shelfmark-gutenberg-test:local
+          trap 'docker logs --tail 100 shelfmark-gutenberg-smoke; docker rm -fv shelfmark-gutenberg-smoke' EXIT
+          for attempt in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:18084/api/health; then break; fi
+            sleep 2
+          done
+          curl -fsS http://127.0.0.1:18084/api/release-sources | tee /tmp/gutenberg-sources.json
+          jq -e 'any(.[]; .name == "gutenberg" and .enabled == true)' /tmp/gutenberg-sources.json
+          for catalog in 'https://gutendex.com/books' 'https://gutendex.com/books/'; do
+            curl -sS -o /dev/null --max-time 15 -w "%{http_code} %{redirect_url}\n" "$catalog?ids=1342&copyright=false" || true
+          done
+          curl --fail-with-body -sS --max-time 60 --get http://127.0.0.1:18084/api/releases \
+            --data-urlencode 'source=gutenberg' --data-urlencode 'query=Pride and Prejudice' \
+            --data-urlencode 'languages=en' | tee /tmp/gutenberg-search.json
+          jq -e '.releases[] | select(.source_id == "gutenberg:1342" and .format == "epub")' /tmp/gutenberg-search.json > /tmp/gutenberg-release.json
+          curl -fsS -H 'Content-Type: application/json' --data-binary @/tmp/gutenberg-release.json http://127.0.0.1:18084/api/releases/download
+          for attempt in $(seq 1 60); do
+            if docker exec shelfmark-gutenberg-smoke find /books -type f -name '*.epub' | grep -q .; then break; fi
+            sleep 2
+          done
+          docker exec shelfmark-gutenberg-smoke find /books -type f -name '*.epub' | grep -q .
+          docker exec shelfmark-gutenberg-smoke python -c 'from pathlib import Path; from zipfile import ZipFile; p=next(Path("/books").rglob("*.epub")); z=ZipFile(p); assert z.read("mimetype") == b"application/epub+zip"; print("Verified downloaded EPUB:", p.name)'
 
   frontend-quality:
     name: Frontend Quality

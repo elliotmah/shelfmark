@@ -515,6 +515,7 @@ _HANDLERS: dict[str, type[DownloadHandler]] = {}
 _BUILTIN_SOURCE_MODULES = (
     "shelfmark.release_sources.audiobookbay",
     "shelfmark.release_sources.direct_download",
+    "shelfmark.release_sources.gutenberg",
     "shelfmark.release_sources.irc",
     "shelfmark.release_sources.jackett",
     "shelfmark.release_sources.libgen",
